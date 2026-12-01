@@ -1,0 +1,43 @@
+# Folds uploaded recordings into the one-commit `audio` branch, prunes what the live hubs no longer use, and deploys
+# the site (README.md; the script is tools/publish.mjs).
+name: Publish
+on:
+  workflow_dispatch:      # tools/audio/push.mjs in study-hubs starts it after an upload
+  push:
+    branches: [main]      # a change to this workflow or the script
+  schedule:
+    - cron: "41 8 * * *"  # 2:41 am Central: an upload nobody started, and the night's archived hubs
+permissions:
+  contents: write         # the audio branch and the uploads
+  pages: write
+  id-token: write
+concurrency:
+  group: publish
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fold in uploads and prune
+        id: publish
+        run: |
+          git config user.name "audio publish"
+          git config user.email "actions@github.com"
+          node tools/publish.mjs
+        env:
+          SITE: https://smcmurry6-source.github.io/study-hubs/
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v4
+      - name: An upload was left out
+        if: steps.publish.outputs.errors == '1'
+        run: |
+          echo "::error::One or more uploads couldn't be published; the first step says which and why."
+          exit 1

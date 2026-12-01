@@ -1,2 +1,61 @@
 # study-hubs-audio
-Narration and Timmy Time recordings for the study hubs, served by GitHub Pages. History is kept to one commit.
+
+The recordings the [study hubs](https://smcmurry6-source.github.io/study-hubs/) play: each lecture's narration (As taught,
+Plain English, High yield), a professor's study guide and a hub's Timmy Time episode. Served by GitHub Pages at
+`https://smcmurry6-source.github.io/study-hubs-audio/`, the same address as the hubs, so a hub fetches a recording's
+word timings (Follow along) with no cross-site setup.
+
+**Why a second repo:** git keeps every file it was ever given. The hubs' repo reached about 2.4 GB that way, 95% of it
+old mp3s, and its history can't be rewritten (it would break every pull request and link). So recordings never go in
+it again ([no-narration-in-the-repo](https://github.com/smcmurry6-source/study-hubs/blob/main/vault/rules/no-narration-in-the-repo.md)),
+and this repo **never keeps history**: the recordings are on the `audio` branch, which is always one commit.
+
+## How it works
+
+| Branch | Holds |
+|---|---|
+| `main` | This README, the workflow and `tools/publish.mjs`. Never a recording. |
+| `audio` | The site: `hubs/<hub>/audio/<name>.<hash>.mp3` and `.words.json`, and `state.json` (when each file was first seen). Always **one commit with no parent**, rewritten by every publish. |
+| `claude/...`, `upload/...` | An upload: a commit on top of the `audio` commit it was cloned from. Folded into `audio` and deleted by the next publish. |
+
+The **Publish** workflow (`.github/workflows/publish.yml`) runs when an upload asks for it, on every push to `main`
+and every night (2:41 am Central). It:
+
+1. **folds in every upload**, oldest first, the newer upload winning a clash; one that touches anything but
+   `hubs/<hub>/audio/*.mp3` or `*.words.json` is left alone and the run fails, naming it;
+2. **prunes from the live hubs:** a hub whose `content/core.json` says `"audio": "off"` (archived) loses its folder that
+   night; a hub whose page is gone for 30 days too; a file that the hub's live `content/audio.json` doesn't name goes
+   14 days after it arrived (time for the pull request that names it to merge);
+3. refuses a site over 950 MB (GitHub Pages stops at 1 GB) and warns from 750 MB;
+4. writes the new one-commit `audio`, deletes the uploads it folded in, and deploys the site (with `index.html`, a
+   list of hubs and sizes, and `manifest.json`, every file and its size).
+
+**File names carry their content's hash** (`L3-hy.1a2b3c4d5e.mp3`). A re-recording is a new file, so the live page
+keeps playing the recording its own manifest names until the pull request with the new text and the new manifest
+merges; then the old file ages out. Text and audio never drift, even in the minutes between the two deploys.
+
+**Never open a pull request with recordings**, and never merge `audio` into `main`: a pull request keeps a read-only ref
+to its commits, which would keep old recordings in the repo for good.
+
+## Adding or changing recordings
+
+From a checkout of study-hubs, after recording (`python3 tools/narrate.py <hub> ...` writes to its gitignored
+`hubs/<hub>/audio/`):
+
+```bash
+node tools/audio/push.mjs <hub> --wait
+```
+
+It clones `audio`, adds the hub's new recordings under their hashed names, pushes an upload branch, starts Publish,
+waits for it, and writes the hub's `content/audio.json` (the manifest the engine plays from). Commit that file with the
+text in the same pull request. The how-to: [publish-recordings](https://github.com/smcmurry6-source/study-hubs/blob/main/vault/how-to/publish-recordings.md).
+
+Taking recordings off: archiving a hub (`"audio": "off"` in its `core.json`) takes its folder off that night; dropping a
+recording from `content/audio.json` takes the file off 14 days later.
+
+## One-time setup (Sam, 2026-12-01)
+
+1. **Settings → General → Danger Zone → Change visibility → Make public** (GitHub Pages on a free account needs a
+   public repo; nothing here is private: the recordings are the hubs' own narration).
+2. **Settings → Pages → Build and deployment → Source: GitHub Actions.**
+3. **Actions → Publish → Run workflow** (or ask a session to): the first run creates the `audio` branch and the site.
