@@ -15,7 +15,7 @@ and this repo **never keeps history**: the recordings are on the `audio` branch,
 | Branch | Holds |
 |---|---|
 | `main` | This README, the workflow and `tools/publish.mjs`. Never a recording. |
-| `audio` | The site: `hubs/<hub>/audio/<name>.<hash>.mp3` and `.words.json`, and `state.json` (when each file was first seen). Always **one commit with no parent**, rewritten by every publish. |
+| `audio` | The site: `hubs/<hub>/audio/<name>.<hash>.mp3` and `.words.json`, and `state.json` (since when a file or a hub has been unused). Always **one commit with no parent**, rewritten by every publish. |
 | `claude/...`, `upload/...` | An upload: a commit on top of the `audio` commit it was cloned from. Folded into `audio` and deleted by the next publish. |
 
 The **Publish** workflow (`.github/workflows/publish.yml`) runs when an upload asks for it, on every push to `main`
@@ -25,14 +25,15 @@ and every night (2:41 am Central). It:
    `hubs/<hub>/audio/*.mp3` or `*.words.json` is left alone and the run fails, naming it;
 2. **prunes from the live hubs:** a hub whose `content/core.json` says `"audio": "off"` (archived) loses its folder that
    night; a hub whose page is gone for 30 days too; a file that the hub's live `content/audio.json` doesn't name goes
-   14 days after it arrived (time for the pull request that names it to merge);
+   after 14 nights unnamed (time for the pull request that names a new one to merge, and for pages that still hold the
+   old manifest in their cache);
 3. refuses a site over 950 MB (GitHub Pages stops at 1 GB) and warns from 750 MB;
 4. writes the new one-commit `audio`, deletes the uploads it folded in, and deploys the site (with `index.html`, a
    list of hubs and sizes, and `manifest.json`, every file and its size).
 
 **File names carry their content's hash** (`L3-hy.1a2b3c4d5e.mp3`). A re-recording is a new file, so the live page
 keeps playing the recording its own manifest names until the pull request with the new text and the new manifest
-merges; then the old file ages out. Text and audio never drift, even in the minutes between the two deploys.
+merges; then the old file ages out two weeks later. Text and audio never drift, even in the minutes between the two deploys.
 
 **Never open a pull request with recordings**, and never merge `audio` into `main`: a pull request keeps a read-only ref
 to its commits, which would keep old recordings in the repo for good.
@@ -51,7 +52,7 @@ waits for it, and writes the hub's `content/audio.json` (the manifest the engine
 text in the same pull request. The how-to: [publish-recordings](https://github.com/smcmurry6-source/study-hubs/blob/main/vault/how-to/publish-recordings.md).
 
 Taking recordings off: archiving a hub (`"audio": "off"` in its `core.json`) takes its folder off that night; dropping a
-recording from `content/audio.json` takes the file off 14 days later.
+recording from `content/audio.json` takes the file off two weeks after that merges.
 
 ## One-time setup (Sam, 2026-12-01)
 

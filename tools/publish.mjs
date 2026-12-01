@@ -13,8 +13,9 @@
       hubs/<hub>/audio/<name>.mp3 or .words.json is left alone and the run fails, naming it.
    2. Prune, from the live study hubs (SITE): a hub whose content/core.json says "audio": "off" (archived) loses its folder
       at once; a hub whose page is gone (404) for 30 days too; a file its live content/audio.json doesn't name goes 14 days
-      after it was first seen here (time for the pull request that names it to merge; until then the live page keeps
-      playing the file its own manifest names, which is why file names carry their content's hash). A hub that can't
+      after the first night it wasn't named (time for the pull request that names a new one to merge, and for pages
+      still holding an old manifest in their cache; meanwhile the live page keeps playing the file its own manifest
+      names, which is why file names carry their content's hash). A hub that can't
       be read (a network error) keeps everything.
    3. Refuse a site over 950 MB (GitHub Pages stops at 1 GB); warn from 750 MB.
    4. Write the orphan commit if anything changed, force-push `audio` (with a lease), delete the folded uploads, and lay
@@ -82,7 +83,7 @@ const env = { ...process.env, GIT_INDEX_FILE: IDX };
 rmSync(IDX, { force: true });
 git(["read-tree", tree], { env });
 const files = () => git(["ls-files", "-s"], { env }).split("\n").filter(Boolean).map((l) => { const [meta, path] = l.split("\t"); return { path, blob: meta.split(" ")[1] }; });
-let state = { seen: {}, missing: {} };
+let state = { unnamed: {}, missing: {} };
 const stateEntry = files().find((f) => f.path === "state.json");
 if (stateEntry) try { state = Object.assign(state, JSON.parse(git(["cat-file", "blob", stateEntry.blob]))); } catch (e) {}
 
@@ -92,12 +93,14 @@ async function get(url){
 }
 const rm = (path) => { git(["rm", "-q", "--cached", "-r", "--ignore-unmatch", "--", path], { env }); };
 const hubs = [...new Set(files().map((f) => f.path.match(/^hubs\/([^/]+)\//)).filter(Boolean).map((m) => m[1]))].sort();
-const seen = {};
+const unnamed = {};
 for (const hub of hubs) {
+  const mine = (p) => p.startsWith(`hubs/${hub}/`);
+  const keep = () => Object.keys(state.unnamed).filter(mine).forEach((p) => { unnamed[p] = state.unnamed[p]; });
   const core = await get(`${SITE}hubs/${hub}/content/core.json`);
-  if (core.error) { note("warning", `${hub}: its page couldn't be read (${core.error}); nothing pruned`); continue; }
+  if (core.error) { note("warning", `${hub}: its page couldn't be read (${core.error}); nothing pruned`); keep(); continue; }
   if (core.missing) {
-    const since = state.missing[hub] || TODAY; state.missing[hub] = since;
+    const since = state.missing[hub] || TODAY; state.missing[hub] = since; keep();
     if (days(since, TODAY) >= GRACE_HUB) { rm(`hubs/${hub}`); delete state.missing[hub]; console.log(`pruned ${hub}: its page has been gone since ${since}`); }
     else console.log(`${hub}: no page on the site since ${since} (its folder goes after ${GRACE_HUB} days)`);
     continue;
@@ -105,20 +108,21 @@ for (const hub of hubs) {
   delete state.missing[hub];
   if (core.json && core.json.audio === "off") { rm(`hubs/${hub}`); console.log(`pruned ${hub}: archived ("audio": "off")`); continue; }
   const man = await get(`${SITE}hubs/${hub}/content/audio.json`);
-  if (man.error) { note("warning", `${hub}: content/audio.json couldn't be read (${man.error}); nothing pruned`); continue; }
+  if (man.error) { note("warning", `${hub}: content/audio.json couldn't be read (${man.error}); nothing pruned`); keep(); continue; }
   const named = new Set();
   Object.values((man.json && man.json.files) || {}).forEach((r) => { if (r && r.file) { named.add(r.file + ".mp3"); named.add(r.file + ".words.json"); } });
-  for (const f of files().filter((x) => x.path.startsWith(`hubs/${hub}/audio/`))) {
-    const name = f.path.split("/").pop();
-    const first = state.seen[f.path] || TODAY; seen[f.path] = first;
-    if (named.has(name)) continue;
-    if (days(first, TODAY) >= GRACE_FILE) { rm(f.path); delete seen[f.path]; console.log(`pruned ${f.path}: not in the live manifest since ${first}`); }
+  /* the grace runs from the first night a file wasn't named: a new upload waiting for its pull request, or an old
+     recording replaced (a page still holding the old manifest from its cache asks for it for a while) */
+  for (const f of files().filter((x) => mine(x.path))) {
+    if (named.has(f.path.split("/").pop())) continue;
+    const since = state.unnamed[f.path] || TODAY;
+    if (days(since, TODAY) >= GRACE_FILE) { rm(f.path); console.log(`pruned ${f.path}: not in the live manifest since ${since}`); }
+    else unnamed[f.path] = since;
   }
 }
-/* first-seen dates for the files still here (a file kept by a read error keeps its date) */
-const left = new Set(files().map((f) => f.path).filter((p) => p !== "state.json"));
-for (const p of left) if (!(p in seen)) seen[p] = state.seen[p] || TODAY;
-state.seen = Object.fromEntries(Object.entries(seen).filter(([p]) => left.has(p)).sort());
+const left = new Set(files().map((f) => f.path));
+state.unnamed = Object.fromEntries(Object.entries(unnamed).filter(([p]) => left.has(p)).sort());
+delete state.seen;
 state.missing = Object.fromEntries(Object.entries(state.missing).sort());
 const stateBlob = git(["hash-object", "-w", "--stdin"], { input: JSON.stringify(state, null, 1) + "\n" });
 git(["update-index", "--add", "--cacheinfo", `100644,${stateBlob},state.json`], { env });
