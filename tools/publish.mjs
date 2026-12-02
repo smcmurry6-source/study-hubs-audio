@@ -10,9 +10,11 @@
 
    1. Fold in every upload branch, oldest first: a three-way merge onto today's `audio` (the upload's root commit is the
       `audio` commit it started from), the upload winning a clash. An upload that touches anything but
-      hubs/<hub>/audio/<name>.mp3 or .words.json is left alone and the run fails, naming it.
-   2. Prune, from the live study hubs (SITE): a hub whose content/core.json says "audio": "off" (archived) loses its folder
-      at once; a hub whose page is gone (404) for 30 days too; a file its live content/audio.json doesn't name goes 14 days
+      hubs/<hub>/audio/<name>.mp3 or .words.json, or hubs/<hub>/video/<name>.mp4, .vtt or .jpg (a hub's video, since
+      2026-12-02), is left alone and the run fails, naming it.
+   2. Prune, from the live study hubs (SITE): a hub whose content/core.json says "audio": "off" (archived, or never
+      narrated) loses its audio folder at once; a hub whose page is gone (404) for 30 days loses all of it; a recording its
+      live content/audio.json doesn't name, or a video file its live core.json's video.parts don't name, goes 14 days
       after the first night it wasn't named (time for the pull request that names a new one to merge, and for pages
       still holding an old manifest in their cache; meanwhile the live page keeps playing the file its own manifest
       names, which is why file names carry their content's hash). A hub that can't
@@ -32,7 +34,7 @@ const OUT = process.env.OUT || "_site";
 const MB = 1024 * 1024, WARN = 750 * MB, LIMIT = 950 * MB;
 const GRACE_FILE = 14, GRACE_HUB = 30;   // days
 const TODAY = new Date().toISOString().slice(0, 10);
-const ALLOWED = /^hubs\/[a-z0-9-]{1,40}\/audio\/[A-Za-z0-9._-]{1,120}\.(mp3|words\.json)$/;
+const ALLOWED = /^hubs\/[a-z0-9-]{1,40}\/(audio\/[A-Za-z0-9._-]{1,120}\.(mp3|words\.json)|video\/[A-Za-z0-9._-]{1,120}\.(mp4|vtt|jpg))$/;
 
 const git = (args, opts = {}) => (execFileSync("git", args, { encoding: "utf8", maxBuffer: 256 * MB, ...opts }) || "").trim();
 const tryGit = (args, opts = {}) => { try { return git(args, { stdio: ["pipe", "pipe", "ignore"], ...opts }); } catch (e) { return null; } };
@@ -62,7 +64,7 @@ for (const u of dated) {
   if (roots.length !== 1) { note("error", `${u.ref}: ${roots.length} root commits; an upload starts from one commit of the audio branch`); failed = true; continue; }
   const from = roots[0], changed = git(["diff", "--name-only", "--no-renames", from, u.sha]).split("\n").filter(Boolean);
   const bad = changed.filter((p) => !ALLOWED.test(p));
-  if (bad.length) { note("error", `${u.ref}: touches ${bad.slice(0, 5).join(", ")}${bad.length > 5 ? " ..." : ""}; an upload may only add, replace or delete hubs/<hub>/audio/<name>.mp3 and .words.json (left on the remote, not published)`); failed = true; continue; }
+  if (bad.length) { note("error", `${u.ref}: touches ${bad.slice(0, 5).join(", ")}${bad.length > 5 ? " ..." : ""}; an upload may only add, replace or delete hubs/<hub>/audio/<name>.mp3 and .words.json, and hubs/<hub>/video/<name>.mp4, .vtt and .jpg (left on the remote, not published)`); failed = true; continue; }
   /* the three-way merge: from = the audio commit the upload began at, tree = today's audio, u = the upload */
   const fromTree = git(["rev-parse", from + "^{tree}"]);
   let merged;
@@ -106,15 +108,20 @@ for (const hub of hubs) {
     continue;
   }
   delete state.missing[hub];
-  if (core.json && core.json.audio === "off") { rm(`hubs/${hub}`); console.log(`pruned ${hub}: archived ("audio": "off")`); continue; }
-  const man = await get(`${SITE}hubs/${hub}/content/audio.json`);
+  /* a hub's video (its core.json's video.parts, each a file name without its extension) is named by the hub's live
+     core.json, and stays while it is named, whatever the hub's audio */
+  const vnamed = new Set();
+  (((core.json || {}).video || {}).parts || []).forEach((p) => { if (p && typeof p.file === "string") ["mp4", "vtt", "jpg"].forEach((x) => vnamed.add(`hubs/${hub}/video/${p.file}.${x}`)); });
+  const off = core.json && core.json.audio === "off";
+  if (off && files().some((f) => f.path.startsWith(`hubs/${hub}/audio/`))) { rm(`hubs/${hub}/audio`); console.log(`pruned hubs/${hub}/audio: "audio": "off"`); }
+  const man = off ? { json: null } : await get(`${SITE}hubs/${hub}/content/audio.json`);
   if (man.error) { note("warning", `${hub}: content/audio.json couldn't be read (${man.error}); nothing pruned`); keep(); continue; }
   const named = new Set();
   Object.values((man.json && man.json.files) || {}).forEach((r) => { if (r && r.file) { named.add(r.file + ".mp3"); named.add(r.file + ".words.json"); } });
   /* the grace runs from the first night a file wasn't named: a new upload waiting for its pull request, or an old
      recording replaced (a page still holding the old manifest from its cache asks for it for a while) */
   for (const f of files().filter((x) => mine(x.path))) {
-    if (named.has(f.path.split("/").pop())) continue;
+    if (f.path.startsWith(`hubs/${hub}/video/`) ? vnamed.has(f.path) : named.has(f.path.split("/").pop())) continue;
     const since = state.unnamed[f.path] || TODAY;
     if (days(since, TODAY) >= GRACE_FILE) { rm(f.path); console.log(`pruned ${f.path}: not in the live manifest since ${since}`); }
     else unnamed[f.path] = since;
