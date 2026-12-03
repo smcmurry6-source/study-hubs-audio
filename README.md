@@ -16,18 +16,18 @@ and this repo **never keeps history**: the recordings are on the `audio` branch,
 | Branch | Holds |
 |---|---|
 | `main` | This README, the workflow and `tools/publish.mjs`. Never a recording. |
-| `audio` | The site: `hubs/<hub>/audio/<name>.<hash>.mp3` and `.words.json`, a hub's video as `hubs/<hub>/video/<name>.<hash>.mp4` with its `.vtt` captions and `.jpg` poster, and `state.json` (since when a file or a hub has been unused). Always **one commit with no parent**, rewritten by every publish. |
+| `audio` | The site: `hubs/<hub>/audio/<name>.<hash>.mp3` and `.words.json`, a hub's video as `hubs/<hub>/video/<name>.<hash>.mp4` with its `.vtt` captions and `.jpg` poster (and the video's written guide, a `.pdf`), and `state.json` (since when a file or a hub has been unused). Always **one commit with no parent**, rewritten by every publish. |
 | `claude/...`, `upload/...` | An upload: a commit on top of the `audio` commit it was cloned from. Folded into `audio` and deleted by the next publish. |
 
 The **Publish** workflow (`.github/workflows/publish.yml`) runs when an upload asks for it, on every push to `main`
 and every night (2:41 am Central). It:
 
 1. **folds in every upload**, oldest first, the newer upload winning a clash; one that touches anything but
-   `hubs/<hub>/audio/*.mp3` or `*.words.json`, or `hubs/<hub>/video/*.mp4`, `*.vtt` or `*.jpg`, is left alone and the run
+   `hubs/<hub>/audio/*.mp3` or `*.words.json`, or `hubs/<hub>/video/*.mp4`, `*.vtt`, `*.jpg` or `*.pdf`, is left alone and the run
    fails, naming it;
 2. **prunes from the live hubs:** a hub whose `content/core.json` says `"audio": "off"` (archived, or never narrated)
    loses its audio folder that night; a hub whose page is gone for 30 days loses all of it; a recording that the hub's
-   live `content/audio.json` doesn't name, or a video file that its live `core.json`'s `video.parts` don't name, goes
+   live `content/audio.json` doesn't name, or a video file that its live `core.json`'s `video` doesn't name (its `parts`, and its `pdf`), goes
    after 14 nights unnamed (time for the pull request that names a new one to merge, and for pages that still hold the
    old manifest in their cache);
 3. refuses a site over 950 MB (GitHub Pages stops at 1 GB) and warns from 750 MB;
@@ -59,7 +59,8 @@ recording from `content/audio.json`, or a hub's `video` from its `core.json` (ar
 two weeks after that merges.
 
 A hub's video is uploaded the same way, by study-hubs' `node tools/cram-video/publish.mjs`, as an upload branch that
-adds `hubs/<hub>/video/` files; the hub's `core.json` names them in `video.parts`.
+adds `hubs/<hub>/video/` files; the hub's `core.json` names them in `video.parts`, and the written guide (a PDF, since
+2026-12-03) in `video.pdf`.
 
 ## One-time setup (Sam, 2026-12-01)
 
