@@ -10,15 +10,18 @@
 
    1. Fold in every upload branch, oldest first: a three-way merge onto today's `audio` (the upload's root commit is the
       `audio` commit it started from), the upload winning a clash. An upload that touches anything but
-      hubs/<hub>/audio/<name>.mp3 or .words.json, or hubs/<hub>/video/<name>.mp4, .vtt or .jpg (a hub's video, since
-      2026-12-02), is left alone and the run fails, naming it.
+      hubs/<hub>/audio/<name>.mp3 or .words.json, hubs/<hub>/video/<name>.mp4, .vtt or .jpg (a hub's video, since
+      2026-12-02), or hubs/<hub>/game/<name>.mp3, .webp or .json (a hub's game: its sound and pictures, since
+      2026-12-23), is left alone and the run fails, naming it.
    2. Prune, from the live study hubs (SITE): a hub whose content/core.json says "audio": "off" (archived, or never
       narrated) loses its audio folder at once; a hub whose page is gone (404) for 30 days loses all of it; a recording its
-      live content/audio.json doesn't name, or a video file its live core.json's video.parts don't name, goes 14 days
+      live content/audio.json doesn't name, a video file its live core.json's video.parts don't name, or a game file its
+      live content/game.json doesn't name (whatever the hub's "audio" says: that is its narration), goes 14 days
       after the first night it wasn't named (time for the pull request that names a new one to merge, and for pages
       still holding an old manifest in their cache; meanwhile the live page keeps playing the file its own manifest
       names, which is why file names carry their content's hash). A hub that can't
-      be read (a network error) keeps everything.
+      be read (a network error) keeps everything. A hub that isn't on the site yet, because it is being built on a branch
+      of its own (AHEAD), is read from that branch until it is.
    3. Refuse a site over 950 MB (GitHub Pages stops at 1 GB); warn from 750 MB.
    4. Write the orphan commit if anything changed, force-push `audio` (with a lease), delete the folded uploads, and lay
       the site out in _site/ (the tree, an index.html and manifest.json: every file and its size) for the deploy.
@@ -33,8 +36,10 @@ const SITE = (process.env.SITE || "https://smcmurry6-source.github.io/study-hubs
 const OUT = process.env.OUT || "_site";
 const MB = 1024 * 1024, WARN = 750 * MB, LIMIT = 950 * MB;
 const GRACE_FILE = 14, GRACE_HUB = 30;   // days
+/* hubs built on a branch of their own, and where that branch's copy is read while the site has no page for them */
+const AHEAD = { boards: process.env.AHEAD_BOARDS || "https://raw.githubusercontent.com/smcmurry6-source/study-hubs/claude/boards-hub/" };
 const TODAY = new Date().toISOString().slice(0, 10);
-const ALLOWED = /^hubs\/[a-z0-9-]{1,40}\/(audio\/[A-Za-z0-9._-]{1,120}\.(mp3|words\.json)|video\/[A-Za-z0-9._-]{1,120}\.(mp4|vtt|jpg))$/;
+const ALLOWED = /^hubs\/[a-z0-9-]{1,40}\/(audio\/[A-Za-z0-9._-]{1,120}\.(mp3|words\.json)|video\/[A-Za-z0-9._-]{1,120}\.(mp4|vtt|jpg)|game\/[A-Za-z0-9._-]{1,120}\.(mp3|webp|json))$/;
 
 const git = (args, opts = {}) => (execFileSync("git", args, { encoding: "utf8", maxBuffer: 256 * MB, ...opts }) || "").trim();
 const tryGit = (args, opts = {}) => { try { return git(args, { stdio: ["pipe", "pipe", "ignore"], ...opts }); } catch (e) { return null; } };
@@ -64,7 +69,7 @@ for (const u of dated) {
   if (roots.length !== 1) { note("error", `${u.ref}: ${roots.length} root commits; an upload starts from one commit of the audio branch`); failed = true; continue; }
   const from = roots[0], changed = git(["diff", "--name-only", "--no-renames", from, u.sha]).split("\n").filter(Boolean);
   const bad = changed.filter((p) => !ALLOWED.test(p));
-  if (bad.length) { note("error", `${u.ref}: touches ${bad.slice(0, 5).join(", ")}${bad.length > 5 ? " ..." : ""}; an upload may only add, replace or delete hubs/<hub>/audio/<name>.mp3 and .words.json, and hubs/<hub>/video/<name>.mp4, .vtt and .jpg (left on the remote, not published)`); failed = true; continue; }
+  if (bad.length) { note("error", `${u.ref}: touches ${bad.slice(0, 5).join(", ")}${bad.length > 5 ? " ..." : ""}; an upload may only add, replace or delete hubs/<hub>/audio/<name>.mp3 and .words.json, hubs/<hub>/video/<name>.mp4, .vtt and .jpg, and hubs/<hub>/game/<name>.mp3, .webp and .json (left on the remote, not published)`); failed = true; continue; }
   /* the three-way merge: from = the audio commit the upload began at, tree = today's audio, u = the upload */
   const fromTree = git(["rev-parse", from + "^{tree}"]);
   let merged;
@@ -99,7 +104,8 @@ const unnamed = {};
 for (const hub of hubs) {
   const mine = (p) => p.startsWith(`hubs/${hub}/`);
   const keep = () => Object.keys(state.unnamed).filter(mine).forEach((p) => { unnamed[p] = state.unnamed[p]; });
-  const core = await get(`${SITE}hubs/${hub}/content/core.json`);
+  let from = SITE, core = await get(`${from}hubs/${hub}/content/core.json`);
+  if (core.missing && AHEAD[hub]) { from = AHEAD[hub]; core = await get(`${from}hubs/${hub}/content/core.json`); }
   if (core.error) { note("warning", `${hub}: its page couldn't be read (${core.error}); nothing pruned`); keep(); continue; }
   if (core.missing) {
     const since = state.missing[hub] || TODAY; state.missing[hub] = since; keep();
@@ -114,14 +120,18 @@ for (const hub of hubs) {
   (((core.json || {}).video || {}).parts || []).forEach((p) => { if (p && typeof p.file === "string") ["mp4", "vtt", "jpg"].forEach((x) => vnamed.add(`hubs/${hub}/video/${p.file}.${x}`)); });
   const off = core.json && core.json.audio === "off";
   if (off && files().some((f) => f.path.startsWith(`hubs/${hub}/audio/`))) { rm(`hubs/${hub}/audio`); console.log(`pruned hubs/${hub}/audio: "audio": "off"`); }
-  const man = off ? { json: null } : await get(`${SITE}hubs/${hub}/content/audio.json`);
+  const man = off ? { json: null } : await get(`${from}hubs/${hub}/content/audio.json`);
   if (man.error) { note("warning", `${hub}: content/audio.json couldn't be read (${man.error}); nothing pruned`); keep(); continue; }
+  /* a hub's game (its content/game.json: { files: { <name>: { file, bytes } } }, a file name with its extension) */
+  const game = files().some((f) => f.path.startsWith(`hubs/${hub}/game/`)) ? await get(`${from}hubs/${hub}/content/game.json`) : { json: null };
+  if (game.error) { note("warning", `${hub}: content/game.json couldn't be read (${game.error}); nothing pruned`); keep(); continue; }
+  const gnamed = new Set(Object.values((game.json && game.json.files) || {}).map((r) => r && r.file && `hubs/${hub}/game/${r.file}`).filter(Boolean));
   const named = new Set();
   Object.values((man.json && man.json.files) || {}).forEach((r) => { if (r && r.file) { named.add(r.file + ".mp3"); named.add(r.file + ".words.json"); } });
   /* the grace runs from the first night a file wasn't named: a new upload waiting for its pull request, or an old
      recording replaced (a page still holding the old manifest from its cache asks for it for a while) */
   for (const f of files().filter((x) => mine(x.path))) {
-    if (f.path.startsWith(`hubs/${hub}/video/`) ? vnamed.has(f.path) : named.has(f.path.split("/").pop())) continue;
+    if (f.path.startsWith(`hubs/${hub}/video/`) ? vnamed.has(f.path) : f.path.startsWith(`hubs/${hub}/game/`) ? gnamed.has(f.path) : named.has(f.path.split("/").pop())) continue;
     const since = state.unnamed[f.path] || TODAY;
     if (days(since, TODAY) >= GRACE_FILE) { rm(f.path); console.log(`pruned ${f.path}: not in the live manifest since ${since}`); }
     else unnamed[f.path] = since;
