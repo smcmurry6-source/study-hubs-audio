@@ -2,7 +2,8 @@
 
 The recordings the [study hubs](https://smcmurry6-source.github.io/study-hubs/) play: each lecture's narration (As taught,
 Plain English, High yield), a professor's study guide, a hub's Timmy Time episode, and since 2026-12-02 a hub's video (the
-Review of Systems cram session, one file per course). Served by GitHub Pages at
+Review of Systems cram session, one file per course), and since 2026-12-23 a hub's game (Deep Pocket's music, effects and
+pictures, on the boards hub). Served by GitHub Pages at
 `https://smcmurry6-source.github.io/study-hubs-audio/`, the same address as the hubs, so a hub fetches a recording's
 word timings (Follow along) with no cross-site setup.
 
@@ -16,20 +17,21 @@ and this repo **never keeps history**: the recordings are on the `audio` branch,
 | Branch | Holds |
 |---|---|
 | `main` | This README, the workflow and `tools/publish.mjs`. Never a recording. |
-| `audio` | The site: `hubs/<hub>/audio/<name>.<hash>.mp3` and `.words.json`, a hub's video as `hubs/<hub>/video/<name>.<hash>.mp4` with its `.vtt` captions and `.jpg` poster, and `state.json` (since when a file or a hub has been unused). Always **one commit with no parent**, rewritten by every publish. |
+| `audio` | The site: `hubs/<hub>/audio/<name>.<hash>.mp3` and `.words.json`, a hub's video as `hubs/<hub>/video/<name>.<hash>.mp4` with its `.vtt` captions and `.jpg` poster, a hub's game as `hubs/<hub>/game/<name>.<hash>.mp3`, `.webp` or `.json`, and `state.json` (since when a file or a hub has been unused). Always **one commit with no parent**, rewritten by every publish. |
 | `claude/...`, `upload/...` | An upload: a commit on top of the `audio` commit it was cloned from. Folded into `audio` and deleted by the next publish. |
 
 The **Publish** workflow (`.github/workflows/publish.yml`) runs when an upload asks for it, on every push to `main`
 and every night (2:41 am Central). It:
 
 1. **folds in every upload**, oldest first, the newer upload winning a clash; one that touches anything but
-   `hubs/<hub>/audio/*.mp3` or `*.words.json`, or `hubs/<hub>/video/*.mp4`, `*.vtt` or `*.jpg`, is left alone and the run
-   fails, naming it;
+   `hubs/<hub>/audio/*.mp3` or `*.words.json`, `hubs/<hub>/video/*.mp4`, `*.vtt` or `*.jpg`, or `hubs/<hub>/game/*.mp3`,
+   `*.webp` or `*.json`, is left alone and the run fails, naming it;
 2. **prunes from the live hubs:** a hub whose `content/core.json` says `"audio": "off"` (archived, or never narrated)
    loses its audio folder that night; a hub whose page is gone for 30 days loses all of it; a recording that the hub's
-   live `content/audio.json` doesn't name, or a video file that its live `core.json`'s `video.parts` don't name, goes
-   after 14 nights unnamed (time for the pull request that names a new one to merge, and for pages that still hold the
-   old manifest in their cache);
+   live `content/audio.json` doesn't name, a video file that its live `core.json`'s `video.parts` don't name, or a game
+   file that its live `content/game.json` doesn't name, goes after 14 nights unnamed (time for the pull request that names a new one to merge, and for pages that still hold the
+   old manifest in their cache). A hub built on a branch of its own (the boards hub, on `claude/boards-hub`) is read from
+   that branch until its page is on the site (`AHEAD` in `tools/publish.mjs`);
 3. refuses a site over 950 MB (GitHub Pages stops at 1 GB) and warns from 750 MB;
 4. writes the new one-commit `audio`, deletes the uploads it folded in, and deploys the site (with `index.html`, a
    list of hubs and sizes, and `manifest.json`, every file and its size).
@@ -60,6 +62,10 @@ two weeks after that merges.
 
 A hub's video is uploaded the same way, by study-hubs' `node tools/cram-video/publish.mjs`, as an upload branch that
 adds `hubs/<hub>/video/` files; the hub's `core.json` names them in `video.parts`.
+
+A hub's game is uploaded by study-hubs' `node tools/pocket/push.mjs`, as an upload branch that adds `hubs/<hub>/game/`
+files; the hub's `content/game.json` names them, and one it stops naming goes two weeks later. `"audio": "off"` is about
+narration, so it leaves a game alone.
 
 ## One-time setup (Sam, 2026-12-01)
 
